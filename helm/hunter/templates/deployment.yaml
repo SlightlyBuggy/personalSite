@@ -14,6 +14,14 @@ spec:
       labels:
         {{- include "hunter-portfolio.selectorLabels" . | nindent 8 }}
     spec:
+      # keep replicas on separate nodes so one node loss doesn't take them all
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              {{- include "hunter-portfolio.selectorLabels" . | nindent 14 }}
       containers:
         - name: {{ .Chart.Name }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
