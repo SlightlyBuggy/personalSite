@@ -3,11 +3,12 @@ import Layout from '../layouts/Layout.astro';
 
 const projects = [
   {
-    title: 'Flying',
+    title: 'RandoSense',
     status: 'active',
     description:
-      'Designed and built an experimental Van\'s RV-7A aircraft from a kit. Hold a commercial pilot certificate with instrument and tailwheel ratings, 600+ flight hours. The RV-7A is a two-seat, low-wing aluminum aircraft capable of 200 mph. Building and maintaining it requires proficiency across airframe, engine, avionics, and electrical systems.',
-    tags: ['experimental-aircraft', 'avionics', 'aerospace-engineering', 'tailwheel'],
+      'End-to-end road roughness mapping: custom BLE sensor → Garmin Edge → Kubernetes data pipeline → statistical model → heat map',
+    note: { before: 'Early prototype in work - output available ', linkText: 'here', href: '/randosense/', after: '.' },
+    tags: ['nrf52840', 'zephyr', 'ble', 'connect-iq', 'python', 'valhalla', 'kubernetes', 'cloudflare-r2'],
     url: null,
   },
   {
@@ -34,6 +35,14 @@ const projects = [
     tags: ['cycling', 'recumbent'],
     url: 'https://www.youtube.com/@RandoGuy-g3q',
   },
+  {
+    title: 'Flying',
+    status: 'inactive',
+    description:
+      'Designed and built an experimental Van\'s RV-7A aircraft from a kit. Hold a commercial pilot certificate with instrument and tailwheel ratings, 600+ flight hours. The RV-7A is a two-seat, low-wing aluminum aircraft capable of 200 mph. Building and maintaining it requires proficiency across airframe, engine, avionics, and electrical systems.',
+    tags: ['experimental-aircraft', 'avionics', 'aerospace-engineering', 'tailwheel'],
+    url: null,
+  },
 ];
 ---
 
@@ -50,8 +59,14 @@ const projects = [
           <h2>{p.title}</h2>
           {p.status === 'active' && <span class="badge badge-active">active</span>}
           {p.status === 'archive' && <span class="badge badge-muted">archive</span>}
+          {p.status === 'inactive' && <span class="badge badge-muted">inactive</span>}
         </div>
         <p class="project-desc">{p.description}</p>
+        {p.note && (
+          <p class="project-desc">
+            {p.note.before}<a href={p.note.href}>{p.note.linkText}</a>{p.note.after}
+          </p>
+        )}
         <div class="card-footer">
           <div class="tags">
             {p.tags.map(t => <span class="tag">{t}</span>)}
