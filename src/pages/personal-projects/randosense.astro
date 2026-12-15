@@ -1,0 +1,364 @@
+---
+import Layout from '../../layouts/Layout.astro';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+// Served from the home cluster next to this site; rebuilt and published after each ride.
+const mapUrl = '/randosense/';
+const sensorPhoto = '/randosense/sensor_mounted_on_trike_swingarm.jpg';
+---
+
+<Layout title="RandoSense" description="RandoSense: road roughness mapping from a bike-mounted sensor — Hunter Myers">
+  <nav class="breadcrumb">
+    <a href={`${base}/personal-projects/`}>&larr; Personal Projects</a>
+  </nav>
+
+  <section class="section">
+    <h1>RandoSense</h1>
+    <p class="subtitle">Personal project &middot; 2026 – present</p>
+  </section>
+
+  <div class="project-body">
+    <section class="project-section">
+      <h2>The Project</h2>
+      <p>
+        RandoSense creates detailed maps of road roughness using a bike-mounted sensor. A small sensor
+        clamped to an unsprung part of the bike measures vibration and sends it in a packet every second
+        over Bluetooth to my Garmin Edge, where a custom Connect IQ data field records it in the ride file
+        alongside GPS, speed, and temperature. A Python pipeline matches each ride to OpenStreetMap,
+        splits the trail and road network into roughly 75&nbsp;m segments in each direction, and fits a
+        model that corrects for speed and temperature so rides from different days can be compared. The
+        map below is the result: each segment colored by its vibration level, rebuilt after every ride
+        and served from my home Kubernetes cluster. Roads near my home are left out on purpose.
+      </p>
+    </section>
+
+    <section class="project-section">
+      <figure class="map-figure">
+        <div class="map-preview">
+          <iframe src={`${mapUrl}?embed`} title="Road roughness map preview" loading="lazy"
+            tabindex="-1" aria-hidden="true"></iframe>
+          <button type="button" class="map-cover" id="map-open" aria-label="Open the road roughness map full screen"></button>
+        </div>
+        <figcaption>Road roughness, normalized to 15 mph and 20 °C.</figcaption>
+        <span class="map-hint">Click to expand</span>
+      </figure>
+    </section>
+
+    <section class="project-section">
+      <h2>Hardware</h2>
+      <p>
+        The sensor is a Seeed XIAO nRF52840 Sense, a thumbnail-sized board that combines a Bluetooth Low
+        Energy radio with a six-axis IMU. It runs from a 450&nbsp;mAh LiPo battery through an inline power
+        switch, and rides in a mount I designed and 3D printed in PETG, a tough plastic that holds up to
+        sun, water, and road grime. The mount attaches to a solid, unsprung part of the frame (on my trike,
+        the rear swing arm, shown below), so the sensor feels the road before the suspension softens it.
+        The sensor detaches from the mount for charging.
+      </p>
+      <p>
+        The firmware is written in C on Zephyr (Nordic's nRF Connect SDK). It samples the accelerometer at
+        833&nbsp;Hz across a &plusmn;16&nbsp;g range, and lets the IMU collect readings in its own buffer so the
+        processor wakes only ten times a second. Filters on the board split the vibration into a low band
+        (2–25&nbsp;Hz: bumps, cracks, and joints) and a high band (25–200&nbsp;Hz: surface texture). Once a second the
+        sensor sends a 12-byte packet with both values, the peak acceleration, and a flag for impacts hard
+        enough to max out the accelerometer. Raw samples never leave the board, and with this low-power
+        design the sensor runs for more than 20 hours on a single charge.
+      </p>
+      <figure class="photo-figure">
+        <img src={sensorPhoto} alt="The sensor in its 3D printed mount, zip-tied to the trike's rear swing arm just ahead of the rear wheel"
+          class="photo" loading="lazy" width="1200" height="1600" />
+        <figcaption>The sensor on the swing arm, just ahead of the rear axle.</figcaption>
+        <span class="map-hint">Click to enlarge</span>
+      </figure>
+    </section>
+
+    <section class="project-section">
+      <h2>Under the Hood</h2>
+      <ul>
+        <li>
+          A versioned binary packet format, defined once and implemented in three languages (C on the
+          sensor, Monkey C on the Garmin, Python in the pipeline), all checked against the same test vectors
+        </li>
+        <li>
+          No separate logger or clock sync: the Garmin writes each reading into the ride file next to GPS,
+          speed, and temperature
+        </li>
+        <li>
+          Rides matched to OpenStreetMap with a self-hosted Valhalla routing engine; segments come from the
+          map, not the rides, so every ride lines up with every other
+        </li>
+        <li>
+          A statistical model separates the road from how it was ridden, fitting how vibration grows with
+          speed and rises in the cold
+        </li>
+        <li>
+          Bike setup history (tires, pressures, sensor mounts) in PostgreSQL on my Kubernetes cluster, with
+          nightly backups to Cloudflare R2 that have been restored to prove they work
+        </li>
+        <li>
+          Storage and compute are separated: published maps and database backups live in Cloudflare R2,
+          which costs next to nothing at this scale and charges nothing for downloads, while the database
+          and web services run on my home k3s cluster of low-cost Intel NUCs
+        </li>
+        <li>
+          Nothing important lives on any one machine: the web pods hold no state and refill themselves
+          from R2 on start, the database keeps a replica on a second node, and processing needs only Python
+          and a Docker container, so any piece can move between my laptop, the cluster, and the cloud as needed
+        </li>
+        <li>A phone page, behind Cloudflare Access, for logging tire pressure at the bike before a ride</li>
+        <li>A privacy filter that keeps the roads around my home off the public map</li>
+      </ul>
+    </section>
+  </div>
+
+  <div id="photo-lightbox" class="lightbox" aria-hidden="true">
+    <img src={sensorPhoto} alt="" class="lightbox-img" />
+  </div>
+
+  <div id="map-overlay" class="map-overlay" role="dialog" aria-modal="true" aria-label="Road roughness map" aria-hidden="true">
+    <button type="button" class="map-close" id="map-close" aria-label="Close map">&times;</button>
+    <iframe id="map-full" title="Road roughness map" data-src={mapUrl}></iframe>
+  </div>
+</Layout>
+
+<style>
+  .breadcrumb {
+    margin-bottom: 2rem;
+    font-size: 0.875rem;
+  }
+
+  .project-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2.5rem;
+    padding-bottom: 3rem;
+  }
+
+  .project-section h2 {
+    margin-bottom: 0.75rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .project-section p,
+  .project-section li {
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+
+  .project-section ul {
+    margin: 0.5rem 0 0 1.25rem;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .photo-figure {
+    margin: 1.5rem 0 1rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1.5rem;
+    text-align: center;
+  }
+
+  .photo {
+    max-width: 100%;
+    max-height: 520px;
+    width: auto;
+    height: auto;
+    border-radius: 4px;
+    cursor: zoom-in;
+    transition: opacity 0.15s;
+  }
+
+  .photo:hover {
+    opacity: 0.85;
+  }
+
+  .lightbox {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.85);
+    z-index: 1000;
+    cursor: zoom-out;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+  }
+
+  .lightbox.open {
+    display: flex;
+  }
+
+  .lightbox-img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: 4px;
+  }
+
+  .map-figure {
+    margin: 0 0 1rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1.5rem;
+    text-align: center;
+  }
+
+  .map-preview {
+    position: relative;
+    aspect-ratio: 4 / 3;
+    border-radius: 4px;
+    overflow: hidden;
+    background: #e9e9e9;
+  }
+
+  .map-preview iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+    pointer-events: none;
+  }
+
+  /* Covers the preview so a click (or a scroll gesture on a phone) never gets caught by the map. */
+  .map-cover {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    cursor: zoom-in;
+    transition: background 0.15s;
+  }
+
+  .map-cover:hover,
+  .map-cover:focus-visible {
+    background: rgba(0, 0, 0, 0.08);
+  }
+
+  .map-cover:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  figcaption {
+    margin-top: 1rem;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text);
+    letter-spacing: -0.01em;
+    border-left: 3px solid var(--accent);
+    padding-left: 0.75rem;
+    text-align: left;
+  }
+
+  .map-hint {
+    display: block;
+    margin-top: 0.25rem;
+    font-size: 0.7rem;
+    color: var(--muted);
+    opacity: 0.6;
+  }
+
+  .map-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.85);
+    z-index: 1000;
+    padding: 2rem;
+  }
+
+  .map-overlay.open {
+    display: flex;
+  }
+
+  .map-overlay iframe {
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 4px;
+    background: #fff;
+  }
+
+  .map-close {
+    position: absolute;
+    top: 0.25rem;
+    right: 0.5rem;
+    width: 2rem;
+    height: 2rem;
+    border: 0;
+    background: transparent;
+    color: #fff;
+    font-size: 1.75rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  @media (max-width: 640px) {
+    .map-figure {
+      padding: 1rem;
+    }
+
+    .map-overlay {
+      padding: 2.5rem 0 0;
+    }
+
+    .map-overlay iframe {
+      border-radius: 0;
+    }
+  }
+</style>
+
+<script>
+  const overlay = document.getElementById('map-overlay') as HTMLElement;
+  const full = document.getElementById('map-full') as HTMLIFrameElement;
+  const openButton = document.getElementById('map-open') as HTMLButtonElement;
+  const closeButton = document.getElementById('map-close') as HTMLButtonElement;
+
+  function open() {
+    // Load the interactive map only when it is asked for.
+    if (!full.src) full.src = full.dataset.src ?? '';
+    overlay.classList.add('open');
+    overlay.setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+    closeButton.focus();
+  }
+
+  function close() {
+    overlay.classList.remove('open');
+    overlay.setAttribute('aria-hidden', 'true');
+    document.body.style.overflow = '';
+    openButton.focus();
+  }
+
+  openButton.addEventListener('click', open);
+  closeButton.addEventListener('click', close);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) close();
+  });
+  const photoLightbox = document.getElementById('photo-lightbox') as HTMLElement;
+  document.querySelector('.photo')?.addEventListener('click', () => {
+    photoLightbox.classList.add('open');
+    photoLightbox.setAttribute('aria-hidden', 'false');
+  });
+  function closePhoto() {
+    photoLightbox.classList.remove('open');
+    photoLightbox.setAttribute('aria-hidden', 'true');
+  }
+  photoLightbox.addEventListener('click', closePhoto);
+
+  function onKey(e: KeyboardEvent) {
+    if (e.key !== 'Escape') return;
+    if (overlay.classList.contains('open')) close();
+    closePhoto();
+  }
+  document.addEventListener('keydown', onKey);
+  // Keys pressed while the map has focus go to the frame (same origin), not this page.
+  full.addEventListener('load', () => full.contentWindow?.addEventListener('keydown', onKey));
+</script>
