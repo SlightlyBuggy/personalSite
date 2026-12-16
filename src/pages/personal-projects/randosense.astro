@@ -3,6 +3,7 @@ import Layout from '../../layouts/Layout.astro';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 // Served from the home cluster next to this site; rebuilt and published after each ride.
 const mapUrl = '/randosense/';
+const modelUrl = '/randosense/model.html';
 const sensorPhoto = '/randosense/sensor_mounted_on_trike_swingarm.jpg';
 ---
 
@@ -26,8 +27,14 @@ const sensorPhoto = '/randosense/sensor_mounted_on_trike_swingarm.jpg';
         alongside GPS, speed, and temperature. A Python pipeline matches each ride to OpenStreetMap,
         splits the trail and road network into roughly 75&nbsp;m segments in each direction, and fits a
         model that corrects for speed and temperature so rides from different days can be compared. The
-        map below is the result: each segment colored by its vibration level, rebuilt after every ride
-        and served from my home Kubernetes cluster. Roads near my home are left out on purpose.
+        map below is the result: each segment colored by its vibration level. Roads near my home are left
+        out on purpose.
+      </p>
+      <p>
+        The pipeline is fully automated. When I finish a ride and it syncs to Garmin Connect, jobs on my
+        home Kubernetes cluster pick it up, process it, refit the model, and publish an updated map and
+        model, usually within an hour and without my laptop involved. The cluster does the compute;
+        every ride file and processing result is stored in Cloudflare R2.
       </p>
     </section>
 
@@ -36,9 +43,76 @@ const sensorPhoto = '/randosense/sensor_mounted_on_trike_swingarm.jpg';
         <div class="map-preview">
           <iframe src={`${mapUrl}?embed`} title="Road roughness map preview" loading="lazy"
             tabindex="-1" aria-hidden="true"></iframe>
-          <button type="button" class="map-cover" id="map-open" aria-label="Open the road roughness map full screen"></button>
+          <button type="button" class="map-cover" data-open="map-overlay" aria-label="Open the road roughness map full screen"></button>
         </div>
         <figcaption>Road roughness, normalized to 15 mph and 20 °C.</figcaption>
+        <span class="map-hint">Click to expand</span>
+      </figure>
+    </section>
+
+    <section class="project-section">
+      <h2>The Model</h2>
+      <p>
+        Every time the bike crosses a segment, the sensor's reading depends on the road, but also on how
+        fast I was going, how cold it was, and where the sensor is mounted. The model separates those
+        effects so the map shows only the road:
+      </p>
+      <div class="equation" role="math" aria-label="ln of V equals ln of R for the segment, plus ln of m, plus b times ln of v over 15 miles per hour, plus c times T minus 20 degrees Celsius, plus noise">
+        <span>ln(<var>V</var>) =</span>
+        <span>ln(<var>R</var><sub>segment</sub>)</span>
+        <span>+ ln(<var>m</var>)</span>
+        <span>+ <var>b</var> &middot; ln(<var>v</var> / 15&nbsp;mph)</span>
+        <span>+ <var>c</var> &middot; (<var>T</var> &minus; 20&nbsp;&deg;C)</span>
+        <span>+ <var>&epsilon;</var></span>
+      </div>
+      <dl class="terms">
+        <dt><var>V</var></dt>
+        <dd>The vibration the sensor measured on one pass: one ride over one segment in one direction.</dd>
+        <dt><var>R</var><sub>segment</sub></dt>
+        <dd>The segment's roughness, and what the map shows: the vibration a wheel axle would feel there at 15&nbsp;mph and 20&nbsp;&deg;C.</dd>
+        <dt><var>m</var></dt>
+        <dd>The motion ratio: how much of the axle's up-and-down movement the sensor sees from where it's mounted. A sensor on a swing arm partway between the pivot and the axle moves less than the axle, so readings are scaled back up. It's calculated from measurements of the bike, not fitted.</dd>
+        <dt><var>b</var></dt>
+        <dd>How strongly vibration grows with speed <var>v</var>. Fitted from the rides.</dd>
+        <dt><var>c</var></dt>
+        <dd>How vibration changes with temperature <var>T</var>; tire rubber stiffens in the cold. Fitted once the rides cover a wide enough range of temperatures.</dd>
+        <dt><var>&epsilon;</var></dt>
+        <dd>Everything else: line choice, a pothole on one pass, GPS error. Each segment combines all its passes with a median, so one odd pass doesn't move it.</dd>
+      </dl>
+      <h3>Why logarithms</h3>
+      <p>
+        Speed and temperature change vibration by a <em>percentage</em>, not a fixed amount: riding 10% faster
+        raises the reading by about the same share on smooth pavement as on rough gravel. Effects like that
+        multiply. Taking logarithms turns them into terms that add, so a single linear fit finds them all,
+        and each coefficient reads directly as a percentage. It also keeps the roughest roads, whose readings
+        swing the most in absolute terms, from dominating the fit, and turns the power law between speed
+        and vibration into a straight line.
+      </p>
+      <p>
+        <var>b</var> and <var>c</var> are fitted only by comparing passes over the same segment, which cancels the
+        road out. Otherwise, because I slow down on rough roads, slow passes would look rough and speed
+        would seem to matter less than it does.
+      </p>
+      <p>
+        <strong>Tire pressure is next.</strong> I log the pressure from my phone before each ride, and it's
+        being evaluated now. It will be added to the model as one more term once there are enough rides at
+        different pressures over the same roads to separate its effect from day-to-day variation.
+      </p>
+    </section>
+
+    <section class="project-section">
+      <h2>Findings</h2>
+      <p>
+        How much data has been gathered so far, and what the model currently finds. These numbers are
+        recalculated automatically after every ride.
+      </p>
+      <figure class="map-figure findings-figure">
+        <div class="map-preview model-preview">
+          <iframe src={`${modelUrl}?embed`} title="Data gathered and findings preview" loading="lazy"
+            tabindex="-1" aria-hidden="true" id="findings-preview"></iframe>
+          <button type="button" class="map-cover" data-open="model-overlay" aria-label="Open the current model findings full screen"></button>
+        </div>
+        <figcaption>Data gathered and findings so far.</figcaption>
         <span class="map-hint">Click to expand</span>
       </figure>
     </section>
@@ -87,16 +161,22 @@ const sensorPhoto = '/randosense/sensor_mounted_on_trike_swingarm.jpg';
         </li>
         <li>
           A statistical model separates the road from how it was ridden, fitting how vibration grows with
-          speed and rises in the cold
+          speed and testing whether it changes with temperature and tire pressure
+        </li>
+        <li>
+          A bronze, silver, gold pipeline: original ride files, locked so they can't be changed or deleted;
+          matched and segmented rides; and the published map and model. Each stage reruns only when its
+          inputs change, and the same commands run on my laptop with byte-identical results
         </li>
         <li>
           Bike setup history (tires, pressures, sensor mounts) in PostgreSQL on my Kubernetes cluster, with
           nightly backups to Cloudflare R2 that have been restored to prove they work
         </li>
         <li>
-          Storage and compute are separated: published maps and database backups live in Cloudflare R2,
-          which costs next to nothing at this scale and charges nothing for downloads, while the database
-          and web services run on my home k3s cluster of low-cost Intel NUCs
+          Storage and compute are separated: ride files, processed data, published maps, and database
+          backups live in Cloudflare R2, which costs next to nothing at this scale and charges nothing for
+          downloads, while the processing jobs, routing engine, database, and web services run on my home
+          k3s cluster of low-cost Intel NUCs
         </li>
         <li>
           Nothing important lives on any one machine: the web pods hold no state and refill themselves
@@ -114,8 +194,13 @@ const sensorPhoto = '/randosense/sensor_mounted_on_trike_swingarm.jpg';
   </div>
 
   <div id="map-overlay" class="map-overlay" role="dialog" aria-modal="true" aria-label="Road roughness map" aria-hidden="true">
-    <button type="button" class="map-close" id="map-close" aria-label="Close map">&times;</button>
-    <iframe id="map-full" title="Road roughness map" data-src={mapUrl}></iframe>
+    <button type="button" class="map-close" aria-label="Close map">&times;</button>
+    <iframe title="Road roughness map" data-src={mapUrl}></iframe>
+  </div>
+
+  <div id="model-overlay" class="map-overlay" role="dialog" aria-modal="true" aria-label="Current model findings" aria-hidden="true">
+    <button type="button" class="map-close" aria-label="Close model findings">&times;</button>
+    <iframe title="Current model findings" data-src={modelUrl}></iframe>
   </div>
 </Layout>
 
@@ -150,6 +235,55 @@ const sensorPhoto = '/randosense/sensor_mounted_on_trike_swingarm.jpg';
     display: flex;
     flex-direction: column;
     gap: 0.3rem;
+  }
+
+  .findings-figure {
+    margin-top: 1rem;
+  }
+
+  .project-section h3 {
+    margin: 1.25rem 0 0.25rem;
+    font-size: 1rem;
+  }
+
+  .equation {
+    margin: 1rem 0;
+    padding: 1rem 1.25rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 1.1rem;
+    line-height: 1.8;
+    color: var(--text);
+  }
+
+  .equation span {
+    white-space: nowrap;
+  }
+
+  .equation var,
+  .terms var {
+    font-style: italic;
+  }
+
+  .terms {
+    margin: 0.5rem 0 0;
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.4rem 1rem;
+    font-size: 0.9rem;
+  }
+
+  .terms dt {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 1rem;
+    color: var(--text);
+  }
+
+  .terms dd {
+    margin: 0;
+    color: var(--muted);
   }
 
   .photo-figure {
@@ -300,7 +434,17 @@ const sensorPhoto = '/randosense/sensor_mounted_on_trike_swingarm.jpg';
     cursor: pointer;
   }
 
+  .model-preview {
+    aspect-ratio: auto;
+    height: 360px;
+    background: #fff;
+  }
+
   @media (max-width: 640px) {
+    .model-preview {
+      height: 620px;
+    }
+
     .map-figure {
       padding: 1rem;
     }
@@ -316,32 +460,53 @@ const sensorPhoto = '/randosense/sensor_mounted_on_trike_swingarm.jpg';
 </style>
 
 <script>
-  const overlay = document.getElementById('map-overlay') as HTMLElement;
-  const full = document.getElementById('map-full') as HTMLIFrameElement;
-  const openButton = document.getElementById('map-open') as HTMLButtonElement;
-  const closeButton = document.getElementById('map-close') as HTMLButtonElement;
+  let opened: { overlay: HTMLElement; trigger: HTMLElement } | null = null;
 
-  function open() {
-    // Load the interactive map only when it is asked for.
-    if (!full.src) full.src = full.dataset.src ?? '';
+  function open(overlay: HTMLElement, trigger: HTMLElement) {
+    const frame = overlay.querySelector('iframe') as HTMLIFrameElement;
+    // Load the full page only when it is asked for.
+    if (!frame.src) {
+      frame.src = frame.dataset.src ?? '';
+      // Keys pressed while the frame has focus go to it (same origin), not this page.
+      frame.addEventListener('load', () => frame.contentWindow?.addEventListener('keydown', onKey));
+    }
     overlay.classList.add('open');
     overlay.setAttribute('aria-hidden', 'false');
     document.body.style.overflow = 'hidden';
-    closeButton.focus();
+    (overlay.querySelector('.map-close') as HTMLButtonElement).focus();
+    opened = { overlay, trigger };
   }
 
   function close() {
-    overlay.classList.remove('open');
-    overlay.setAttribute('aria-hidden', 'true');
+    if (!opened) return;
+    opened.overlay.classList.remove('open');
+    opened.overlay.setAttribute('aria-hidden', 'true');
     document.body.style.overflow = '';
-    openButton.focus();
+    opened.trigger.focus();
+    opened = null;
   }
 
-  openButton.addEventListener('click', open);
-  closeButton.addEventListener('click', close);
-  overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) close();
+  for (const trigger of document.querySelectorAll<HTMLElement>('[data-open]')) {
+    const overlay = document.getElementById(trigger.dataset.open ?? '') as HTMLElement;
+    trigger.addEventListener('click', () => open(overlay, trigger));
+    overlay.querySelector('.map-close')?.addEventListener('click', close);
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) close();
+    });
+  }
+
+  // The findings preview is as tall as its content (same origin); the CSS height is the fallback.
+  const findings = document.getElementById('findings-preview') as HTMLIFrameElement;
+  function fitFindings() {
+    const doc = findings.contentDocument;
+    if (!doc?.body) return;
+    findings.parentElement!.style.height = `${doc.documentElement.scrollHeight}px`;
+  }
+  findings.addEventListener('load', () => {
+    fitFindings();
+    new ResizeObserver(fitFindings).observe(findings.contentDocument!.body);
   });
+
   const photoLightbox = document.getElementById('photo-lightbox') as HTMLElement;
   document.querySelector('.photo')?.addEventListener('click', () => {
     photoLightbox.classList.add('open');
@@ -355,10 +520,8 @@ const sensorPhoto = '/randosense/sensor_mounted_on_trike_swingarm.jpg';
 
   function onKey(e: KeyboardEvent) {
     if (e.key !== 'Escape') return;
-    if (overlay.classList.contains('open')) close();
+    close();
     closePhoto();
   }
   document.addEventListener('keydown', onKey);
-  // Keys pressed while the map has focus go to the frame (same origin), not this page.
-  full.addEventListener('load', () => full.contentWindow?.addEventListener('keydown', onKey));
 </script>
