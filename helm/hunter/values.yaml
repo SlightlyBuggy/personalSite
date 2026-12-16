@@ -3,7 +3,7 @@ replicaCount: 1
 image:
   repository: myersc6535/hunter-portfolio
   pullPolicy: IfNotPresent
-  tag: "0.3.7"
+  tag: "0.3.8"
 
 service:
   type: ClusterIP
