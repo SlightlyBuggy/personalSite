@@ -33,8 +33,8 @@ const sensorPhoto = '/randosense/sensor_mounted_on_trike_swingarm.jpg';
       <p>
         The pipeline is fully automated. When I finish a ride and it syncs to Garmin Connect, jobs on my
         home Kubernetes cluster pick it up, process it, refit the model, and publish an updated map and
-        model, usually within an hour and without my laptop involved. The cluster does the compute;
-        every ride file and processing result is stored in Cloudflare R2.
+        model within an hour at most. The cluster handles compute, while the bronze, silver, and gold data
+        layers are stored in Cloudflare R2.
       </p>
     </section>
 
@@ -82,7 +82,7 @@ const sensorPhoto = '/randosense/sensor_mounted_on_trike_swingarm.jpg';
       <h3>Why logarithms</h3>
       <p>
         Speed and temperature change vibration by a <em>percentage</em>, not a fixed amount: riding 10% faster
-        raises the reading by about the same share on smooth pavement as on rough gravel. Effects like that
+        raises the reading by about the same share on smooth pavement as on rough, cracked pavement. Effects like that
         multiply. Taking logarithms turns them into terms that add, so a single linear fit finds them all,
         and each coefficient reads directly as a percentage. It also keeps the roughest roads, whose readings
         swing the most in absolute terms, from dominating the fit, and turns the power law between speed
@@ -94,9 +94,9 @@ const sensorPhoto = '/randosense/sensor_mounted_on_trike_swingarm.jpg';
         would seem to matter less than it does.
       </p>
       <p>
-        <strong>Tire pressure is next.</strong> I log the pressure from my phone before each ride, and it's
-        being evaluated now. It will be added to the model as one more term once there are enough rides at
-        different pressures over the same roads to separate its effect from day-to-day variation.
+        <strong>Tire pressure will be added to the model next.</strong> I log the pressure from my phone
+        before each ride, and it's being evaluated now. It will become one more term once there are enough
+        rides at different pressures over the same roads to separate its effect from day-to-day variation.
       </p>
     </section>
 
@@ -129,12 +129,14 @@ const sensorPhoto = '/randosense/sensor_mounted_on_trike_swingarm.jpg';
       </p>
       <p>
         The firmware is written in C on Zephyr (Nordic's nRF Connect SDK). It samples the accelerometer at
-        833&nbsp;Hz across a &plusmn;16&nbsp;g range, and lets the IMU collect readings in its own buffer so the
-        processor wakes only ten times a second. Filters on the board split the vibration into a low band
+        833&nbsp;Hz across a &plusmn;16&nbsp;g range, and lets the IMU collect readings in its own buffer. The
+        processor wakes 10 times a second to read the buffer, rather than once for every sample, which saves
+        power. Filters on the board split the vibration into a low band
         (2–25&nbsp;Hz: bumps, cracks, and joints) and a high band (25–200&nbsp;Hz: surface texture). Once a second the
         sensor sends a 12-byte packet with both values, the peak acceleration, and a flag for impacts hard
         enough to max out the accelerometer. Raw samples never leave the board, and with this low-power
-        design the sensor runs for more than 20 hours on a single charge.
+        design the sensor draws about 5.5&nbsp;mA on average. In theory it should last more than 60 hours; in
+        practice I charge it whenever I charge my Garmin gear, usually every 2–3 rides, just to be safe.
       </p>
       <figure class="photo-figure">
         <img src={sensorPhoto} alt="The sensor in its 3D printed mount, zip-tied to the trike's rear swing arm just ahead of the rear wheel"
@@ -164,9 +166,13 @@ const sensorPhoto = '/randosense/sensor_mounted_on_trike_swingarm.jpg';
           speed and testing whether it changes with temperature and tire pressure
         </li>
         <li>
-          A bronze, silver, gold pipeline: original ride files, locked so they can't be changed or deleted;
+          Bronze, silver, gold data layers: original ride files, locked so they can't be changed or deleted;
           matched and segmented rides; and the published map and model. Each stage reruns only when its
-          inputs change, and the same commands run on my laptop with byte-identical results
+          inputs change
+        </li>
+        <li>
+          Every step also runs on my laptop, with byte-identical results, for trying out new features or
+          testing changes
         </li>
         <li>
           Bike setup history (tires, pressures, sensor mounts) in PostgreSQL on my Kubernetes cluster, with
