@@ -51,6 +51,33 @@ const sensorPhoto = '/randosense/sensor_mounted_on_trike_swingarm.jpg';
     </section>
 
     <section class="project-section">
+      <h2>Project Goals</h2>
+      <ol>
+        <li>
+          Measure how much road roughness adds to the effort of a ride: how much more energy it takes to
+          cover the same distance on a rough surface than on a smooth one.
+        </li>
+        <li>
+          Develop a way to measure a bike's rolling resistance and aerodynamic drag directly, from rides with
+          a power meter, instead of in a wind tunnel or on a lab test drum.
+        </li>
+        <li>
+          Measure the wind directly with a sensor on the bike, so rolling resistance and drag can be measured
+          on ordinary windy days instead of only on rare calm ones.
+        </li>
+        <li>
+          Build a shared roughness map from many riders' sensors, with readings from different bikes, tires,
+          and sensor mounts corrected so that they're directly comparable.
+        </li>
+        <li>
+          Generalize these findings into a cycling route planner that accounts for surface, rolling
+          resistance, and drag to predict how long a ride will take, and recommends the tire pressure that
+          rolls fastest over that route's mix of surfaces.
+        </li>
+      </ol>
+    </section>
+
+    <section class="project-section">
       <h2>The Model</h2>
       <p>
         Every time the bike crosses a segment, the sensor's reading depends on the road, but also on how
@@ -235,7 +262,8 @@ const sensorPhoto = '/randosense/sensor_mounted_on_trike_swingarm.jpg';
     font-size: 0.9rem;
   }
 
-  .project-section ul {
+  .project-section ul,
+  .project-section ol {
     margin: 0.5rem 0 0 1.25rem;
     padding: 0;
     display: flex;
